@@ -14,12 +14,6 @@
 
 Требуется KDE Plasma 6, Qt Quick и Qt Multimedia 6, компонент Plasma 5 Support, Python 3 и `ffprobe` (входит в FFmpeg).
 
-В Arch Linux зависимости можно установить командой:
-
-```sh
-sudo pacman -S plasma-workspace plasma5support qt6-multimedia python ffmpeg
-```
-
 Скачайте файл `BooruPlasmoid-1.0.plasmoid` из Releases и установите через меню добавления виджетов или командой:
 
 ```sh
@@ -32,7 +26,7 @@ kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.0.plasmoid
 
 A KDE Plasma widget that displays illustrations from booru sites.
 
-**This is a vibe coding project**, created with the help of AI.
+**This is a vibe coding project**. The entire codebase was written by AI based on my prompts.
 
 ## Features
 
@@ -43,12 +37,6 @@ A KDE Plasma widget that displays illustrations from booru sites.
 ## Installation
 
 Requires KDE Plasma 6, Qt Quick and Qt Multimedia 6, Plasma 5 Support, Python 3 and `ffprobe` (included in FFmpeg).
-
-On Arch Linux, install the dependencies with:
-
-```sh
-sudo pacman -S plasma-workspace plasma5support qt6-multimedia python ffmpeg
-```
 
 Download `BooruPlasmoid-1.0.plasmoid` from Releases and install it through the widget explorer or with:
 
