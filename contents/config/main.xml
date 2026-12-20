@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
+    <kcfgfile name=""/>
+    <group name="General">
+        <entry name="lockedPost" type="String">
+            <default></default>
+        </entry>
+        <entry name="searchTags" type="String">
+            <default>1girl</default>
+        </entry>
+        <entry name="scoreMode" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>2</max>
+        </entry>
+        <entry name="scoreValue" type="Int">
+            <default>500</default>
+        </entry>
+        <entry name="browseMode" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>2</max>
+        </entry>
+        <entry name="postPeriod" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>4</max>
+        </entry>
+        <entry name="mediaSelection" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>7</max>
+        </entry>
+        <entry name="videoMuted" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="videoLoop" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="mediaFormat" type="Int">
+            <default>-1</default>
+            <min>-1</min>
+            <max>4</max>
+        </entry>
+        <entry name="mediaMode" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>2</max>
+        </entry>
+        <entry name="videosEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="autoRotate" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="refreshMinutes" type="Int">
+            <default>30</default>
+            <min>1</min>
+            <max>1440</max>
+        </entry>
+        <entry name="sourceId" type="String">
+            <default></default>
+        </entry>
+        <entry name="sourceRecords" type="String">
+            <default>[]</default>
+        </entry>
+        <entry name="sourceSite" type="Int">
+            <default>0</default>
+            <min>0</min>
+            <max>2</max>
+        </entry>
+        <entry name="ratings" type="String">
+            <default></default>
+        </entry>
+        <entry name="rating" type="String">
+            <default>g</default>
+        </entry>
+    </group>
+    <group name="Appearance">
+        <entry name="gradientStrength" type="Int">
+            <default>25</default>
+            <min>0</min>
+            <max>50</max>
+        </entry>
+        <entry name="frameOpacity" type="Int">
+            <default>-1</default>
+            <min>-1</min>
+            <max>100</max>
+        </entry>
+        <entry name="artworkOpacity" type="Int">
+            <default>100</default>
+            <min>10</min>
+            <max>100</max>
+        </entry>
+        <entry name="controlsOpacity" type="Int">
+            <default>100</default>
+            <min>20</min>
+            <max>100</max>
+        </entry>
+        <entry name="controlsOnHover" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="fixedFrame" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="cropArtwork" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="backgroundColor" type="Color">
+            <default>#19253b</default>
+        </entry>
+        <entry name="backgroundOpacity" type="Int">
+            <default>45</default>
+            <min>0</min>
+            <max>100</max>
+        </entry>
+        <entry name="frameColor" type="Color">
+            <default>#42d5e5ff</default>
+        </entry>
+        <entry name="frameWidth" type="Int">
+            <default>1</default>
+            <min>0</min>
+            <max>6</max>
+        </entry>
+        <entry name="cardRadius" type="Int">
+            <default>19</default>
+            <min>0</min>
+            <max>48</max>
+        </entry>
+        <entry name="imageRadius" type="Int">
+            <default>13</default>
+            <min>0</min>
+            <max>48</max>
+        </entry>
+        <entry name="imagePadding" type="Int">
+            <default>9</default>
+            <min>0</min>
+            <max>24</max>
+        </entry>
+    </group>
+</kcfg>

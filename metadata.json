@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "local.anime.window",
+        "Name": "BooruPlasmoid",
+        "Name[ru]": "BooruPlasmoid",
+        "Description": "Random anime illustrations from booru sites",
+        "Description[ru]": "Случайные аниме-иллюстрации с booru-сайтов",
+        "Icon": "image-x-generic",
+        "Category": "Graphics",
+        "Version": "1.0",
+        "License": "GPL-3.0-only"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
