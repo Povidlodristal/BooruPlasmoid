@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
+import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasmoid
 import "Posts.js" as Posts
@@ -8,6 +10,7 @@ import "Posts.js" as Posts
 Kirigami.ScrollablePage {
     id: form
 
+    property string cfg_downloadFolder: ""
     property string cfg_sourceId: ""
     property string cfg_ratings: ""
     property string cfg_searchTags: "1girl"
@@ -31,6 +34,19 @@ Kirigami.ScrollablePage {
         cfg_sourceId = site.key;
         cfg_ratings = selected.join(",");
         cfg_mediaSelection = selectedMedia;
+    }
+
+    function selectDownloadFolder(url) {
+        const path = url.toString();
+        if (path.startsWith("file:///"))
+            cfg_downloadFolder = decodeURIComponent(path.slice("file://".length));
+    }
+
+    Dialogs.FolderDialog {
+        id: destination
+        title: "Выбери папку для быстрого сохранения"
+        acceptLabel: "Выбрать"
+        onAccepted: form.selectDownloadFolder(selectedFolder)
     }
 
     Kirigami.FormLayout {
@@ -164,6 +180,45 @@ Kirigami.ScrollablePage {
             checked: form.cfg_videoLoop
             enabled: Posts.acceptsMedia("video", form.selectedMedia)
             onToggled: form.cfg_videoLoop = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: "Папка сохранения"
+            Layout.fillWidth: true
+            QQC2.TextField {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: form.cfg_downloadFolder
+                placeholderText: "Спрашивать каждый раз"
+                selectByMouse: true
+                onTextEdited: form.cfg_downloadFolder = text
+            }
+            QQC2.Button {
+                icon.name: "folder-open"
+                text: "Выбрать…"
+                onClicked: {
+                    destination.currentFolder = form.cfg_downloadFolder.startsWith("/")
+                        ? Posts.folderUrl(form.cfg_downloadFolder)
+                        : StandardPaths.writableLocation(StandardPaths.DownloadLocation);
+                    destination.open();
+                }
+            }
+            QQC2.ToolButton {
+                text: "Спрашивать каждый раз"
+                icon.name: "edit-clear"
+                display: QQC2.AbstractButton.IconOnly
+                enabled: form.cfg_downloadFolder.length > 0
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: form.cfg_downloadFolder = ""
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: !form.cfg_downloadFolder ? "Выбери папку, чтобы сохранять одним нажатием."
+                  : !form.cfg_downloadFolder.startsWith("/") ? "Укажи полный путь от / или выбери папку кнопкой."
+                  : "Кнопка «Скачать» и горячая клавиша сохраняют файл сразу. Очисти поле, чтобы выбирать папку каждый раз."
         }
 
         QQC2.CheckBox {

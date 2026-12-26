@@ -9,16 +9,21 @@ A KDE Plasma widget that displays illustrations from booru sites.
 - Images, GIFs and videos from booru sites, including Danbooru, Gelbooru, Derpibooru and compatible custom sources.
 - Search by tags, rating, score and time period, with random rotation or sequential browsing.
 - Customizable appearance, cropping, pinning and downloading illustrations.
+- Local favorites and a history of the last 10 random posts with thumbnails.
+- Color-coded post tags, direct media links, customizable toolbars and keyboard shortcuts.
+- One-click saving with `Ctrl+S` or the download button once you choose a folder in the widget settings.
 
 ## Installation
 
-Requires KDE Plasma 6, Qt Quick and Qt Multimedia 6, Plasma 5 Support, Python 3 and `ffprobe` (included in FFmpeg).
+Requires KDE Plasma 6, Qt Quick and Qt Multimedia 6, Plasma 5 Support, Python 3 and FFmpeg (`ffmpeg` and `ffprobe`).
 
-Download `BooruPlasmoid-1.0.plasmoid` from Releases and install it through the widget explorer or with:
+Download [BooruPlasmoid-1.1.plasmoid](https://github.com/Povidlodristal/BooruPlasmoid/releases/download/v1.1/BooruPlasmoid-1.1.plasmoid) and install it through the widget explorer or with:
 
 ```sh
-kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.0.plasmoid
+kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.1.plasmoid
 ```
+
+To upgrade an existing installation, use `-u` instead of `-i`.
 
 ---
 
@@ -33,16 +38,21 @@ kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.0.plasmoid
 - Изображения, GIF и видео с booru-сайтов, включая Danbooru, Gelbooru, Derpibooru и пользовательские совместимые источники.
 - Поиск по тегам, рейтингу, оценке и периоду, случайная смена или последовательное листание.
 - Настройка внешнего вида, кадрирование, закрепление и сохранение иллюстраций.
+- Локальное избранное и история последних 10 случайных постов с миниатюрами.
+- Цветные категории тегов, прямые ссылки на файлы, настраиваемые панели и горячие клавиши.
+- Сохранение в один клик кнопкой «Скачать» или через `Ctrl+S`. Выбери папку в разделе «Иллюстрации» в настройках виджета.
 
 ## Установка
 
-Требуется KDE Plasma 6, Qt Quick и Qt Multimedia 6, компонент Plasma 5 Support, Python 3 и `ffprobe` (входит в FFmpeg).
+Требуется KDE Plasma 6, Qt Quick и Qt Multimedia 6, компонент Plasma 5 Support, Python 3 и FFmpeg (`ffmpeg` и `ffprobe`).
 
-Скачайте файл `BooruPlasmoid-1.0.plasmoid` из Releases и установите через меню добавления виджетов или командой:
+Скачайте [BooruPlasmoid-1.1.plasmoid](https://github.com/Povidlodristal/BooruPlasmoid/releases/download/v1.1/BooruPlasmoid-1.1.plasmoid) и установите через меню добавления виджетов или командой:
 
 ```sh
-kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.0.plasmoid
+kpackagetool6 -t Plasma/Applet -i BooruPlasmoid-1.1.plasmoid
 ```
+
+Для обновления установленного виджета замените `-i` на `-u`.
 
 ## License
 

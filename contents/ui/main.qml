@@ -9,6 +9,7 @@ import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import "Posts.js" as Posts
+import "Panel.js" as Panel
 
 PlasmoidItem {
     id: root
@@ -54,7 +55,26 @@ PlasmoidItem {
         readonly property int postPeriod: Plasmoid.configuration.postPeriod
         property var wantedCutoff: null
         readonly property int browseMode: Plasmoid.configuration.browseMode
-        readonly property bool browsing: browseMode > 0
+        property bool favoritesView: false
+        property bool historyView: false
+        readonly property var sourcesForHistory: Posts.sourceList(Plasmoid.configuration.sourceRecords, false)
+        readonly property var history: Posts.recentPosts(Plasmoid.configuration.randomHistory)
+        readonly property string historyRequest: Plasmoid.configuration.historyRequest
+        onHistoryRequestChanged: {
+            if (initialized && historyRequest)
+                Qt.callLater(openHistoryRequest);
+        }
+
+        function openHistoryRequest() {
+            const key = historyRequest;
+            Plasmoid.configuration.historyRequest = "";
+            const post = history.find(item => item.site + ":" + item.id === key);
+            showSaved(post, false, true);
+        }
+
+        readonly property int historyIndex: candidate ? history.findIndex(item =>
+            item.site === candidate.site && item.id === candidate.id) : -1
+        readonly property bool browsing: historyView || favoritesView || (browseMode > 0 && !(candidate && candidate.direct))
         property int wantedBrowseMode: 0
         property var browseStreams: []
         property var browseHistory: []
@@ -81,6 +101,262 @@ PlasmoidItem {
         property int lastId: 0
         property bool loading: false
         property string statusText: ""
+
+        readonly property var favorites: Posts.readFavorites(Plasmoid.configuration.favoritePosts)
+        readonly property int favoriteIndex: {
+            if (!mediaVisible || !candidate)
+                return -1;
+            const current = Posts.savedPost(candidate);
+            return favorites.findIndex(item => Posts.samePost(item, current));
+        }
+        readonly property bool canChange: !pinned && !loading && !downloadTarget
+        readonly property bool canLike: mediaVisible && !loading && !!candidate
+        readonly property var postSource: candidate && !candidate.direct
+            ? sourcesForHistory.find(item => item.key === candidate.site) : null
+
+        function toggleFavorite() {
+            if (!canLike)
+                return;
+            const post = Posts.savedPost(candidate);
+            if (favoriteIndex >= 0)
+                removeFavorite(post);
+            else
+                saveFavorites([post].concat(favorites));
+        }
+
+        readonly property bool pinAvailable: autoRotate || root.fixedFrame || pinned
+        readonly property bool pinEnabled: !loading && !downloadTarget && (pinned || mediaVisible)
+
+        function buttonChecked(key) {
+            switch (key) {
+            case "like": return favoriteIndex >= 0;
+            case "pin": return pinned;
+            case "crop": return root.cropActive;
+            case "audio": return !Plasmoid.configuration.videoMuted;
+            default: return false;
+            }
+        }
+
+        function activeButton(key) {
+            switch (key) {
+            case "menu": return panel.pages.length > 0 || panel.extraItems.length > 0;
+            case "refresh": return !browsing || historyView;
+            case "previous":
+            case "next": return browsing;
+            case "crop": return root.fixedFrame;
+            case "pin": return pinAvailable;
+            case "audio": return mediaVisible && fileHasAudio && videoPlayer.hasAudio;
+            default: return true;
+            }
+        }
+
+        function buttonEnabled(key) {
+            switch (key) {
+            case "post":
+            case "tags": return mediaVisible;
+            case "like": return canLike;
+            case "save": return canLike && !downloadTarget;
+            case "pin": return pinEnabled;
+            case "crop": return !pinned;
+            case "refresh": return canChange && !cooldown.running;
+            case "previous": return canChange && (historyView ? historyIndex + 1 < history.length : favoritesView ? favoriteIndex > 0 : browseIndex > 0);
+            case "next": return canChange && (historyView ? historyIndex > 0 : favoritesView ? favoriteIndex + 1 < favorites.length
+                                            : !browseEnd || browseIndex + 1 < browseHistory.length);
+            default: return true;
+            }
+        }
+
+        function runButton(key, fromMenu) {
+            if (fromMenu && !Panel.pages.some(page => page.key === key))
+                panel.close();
+            switch (key) {
+            case "post": Qt.openUrlExternally(candidate.url); break;
+            case "like": toggleFavorite(); break;
+            case "menu":
+                panel.showPage(panel.extraItems.length ? -1 : Panel.pages.findIndex(page => page.key === panel.pages[0].key));
+                break;
+            case "history": panel.showPage(3); break;
+            case "tags": panel.showPage(0); break;
+            case "favorites": panel.showPage(1); break;
+            case "url": panel.showPage(2); break;
+            case "save": beginDownload(); break;
+            case "next": stepBrowse(1); break;
+            case "refresh": historyView ? applySearch() : nextArtwork(); break;
+            case "previous": stepBrowse(-1); break;
+            case "pin": togglePin(); break;
+            case "settings": configureWidget(); break;
+            case "audio":
+                Plasmoid.configuration.videoMuted = !Plasmoid.configuration.videoMuted;
+                Plasmoid.configuration.writeConfig();
+                break;
+            case "crop":
+                Plasmoid.configuration.cropArtwork = !root.cropActive;
+                Plasmoid.configuration.writeConfig();
+                break;
+            }
+        }
+
+        function configureWidget() {
+            Plasmoid.internalAction("configure").trigger();
+        }
+
+        function removeFavorite(post) {
+            saveFavorites(favorites.filter(item => !Posts.samePost(item, post)));
+        }
+
+        function saveFavorites(updated) {
+            Plasmoid.configuration.favoritePosts = JSON.stringify(updated);
+            Plasmoid.configuration.writeConfig();
+            if (favoritesView && !updated.length)
+                favoritesView = false;
+        }
+
+        function openSaved(post) {
+            if (post.direct) {
+                if (!Posts.directUrl(post.file))
+                    throw new Error("Invalid URL");
+                return {id: post.id, site: "url", direct: true, kind: post.kind, images: [post.file],
+                        tags: [], sourceBase: "", url: post.file};
+            }
+            const source = sourcesForHistory.find(item => item.key === post.site);
+            if (!source || !Number.isSafeInteger(post.id) || post.id <= 0 ||
+                    !Posts.permittedImage(post.file) || Posts.mediaKind(post.file) !== post.kind)
+                throw new Error("Invalid saved artwork");
+            return {id: post.id, site: post.site, kind: post.kind, images: [post.file],
+                    tags: post.tags || [], categories: post.categories || {}, sourceBase: source.base, url: Posts.postUrl(source, post.id, "")};
+        }
+
+        function storeHistory(posts) {
+            Plasmoid.configuration.randomHistory = JSON.stringify(posts);
+            Plasmoid.configuration.writeConfig();
+        }
+
+        onHistoryChanged: {
+            if (historyView && !history.length) {
+                historyView = false;
+                scheduleRotation();
+            }
+        }
+
+        function rememberRandom(post) {
+            const saved = Posts.savedPost(post);
+            const recent = history.filter(item => !Posts.samePost(item, saved));
+            saved.viewedAt = Date.now();
+            storeHistory([saved].concat(recent.slice(0, 9)));
+            if (!imageFile.token)
+                return;
+            worker.run("thumbnail", [imageFile.token], function(result) {
+                if (!result || !result.preview)
+                    return;
+                const current = gallery.history;
+                const index = current.findIndex(item => item.viewedAt === saved.viewedAt && Posts.samePost(item, saved));
+                if (index >= 0) {
+                    const updated = current.slice();
+                    updated[index] = Object.assign({}, current[index], { preview: result.preview });
+                    gallery.storeHistory(updated);
+                }
+            });
+        }
+
+        function showSaved(post, fromFavorites, fromHistory) {
+            if (!canChange || !post)
+                return;
+            try {
+                candidate = openSaved(post);
+                settingsRefresh.stop();
+                rotation.stop();
+                generation++;
+                favoritesView = fromFavorites;
+                historyView = !!fromHistory;
+                wantedMediaSelection = 7;
+                loading = true;
+                statusText = "Загружаю иллюстрацию…";
+                fetchNextImage();
+            } catch (error) {
+                downloadNotice = "Источник недоступен. Проверь настройки.";
+                noticeTimer.restart();
+            }
+        }
+
+        function nextArtwork() {
+            if (candidate && candidate.direct && !favoritesView)
+                applySearch();
+            else if (browsing)
+                stepBrowse(1);
+            else
+                refresh();
+        }
+
+        function setTags(text) {
+            if (!postSource || loading || downloadTarget || Posts.parseTags(text, postSource) === null)
+                return;
+            const config = Plasmoid.configuration;
+            if (postSource.key !== site.key) {
+                config.sourceId = postSource.key;
+                config.ratings = postSource.ratings[0].key;
+            }
+            config.searchTags = text;
+            config.writeConfig();
+            settingsRefresh.restart();
+        }
+
+        HoverHandler { id: pointerOverGallery }
+
+        readonly property bool shortcutsActive: pointerOverGallery.hovered && !panel.visible && !downloadTarget
+        Shortcut {
+            sequence: Plasmoid.configuration.nextKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.canChange
+            onActivated: gallery.nextArtwork()
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.previousKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.canChange && gallery.browsing
+            onActivated: gallery.stepBrowse(-1)
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.likeKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.canLike
+            onActivated: gallery.toggleFavorite()
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.tagsKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive
+            onActivated: panel.showPage(0)
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.historyKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive
+            onActivated: panel.showPage(3)
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.favoritesKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive
+            onActivated: panel.showPage(1)
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.urlKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.canChange
+            onActivated: panel.showPage(2, true)
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.downloadKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.canLike
+            onActivated: gallery.beginDownload()
+        }
+        Shortcut {
+            sequence: Plasmoid.configuration.pinKey
+            context: Qt.ApplicationShortcut
+            enabled: gallery.shortcutsActive && gallery.pinAvailable && gallery.pinEnabled
+            onActivated: gallery.togglePin()
+        }
 
         onSearchTagsChanged: {
             if (initialized)
@@ -129,7 +405,8 @@ PlasmoidItem {
 
         function scheduleRotation() {
             rotation.stop();
-            if (!pinned && !browsing && autoRotate && !loading && !downloadTarget)
+            if (!panel.visible && !(candidate && candidate.direct) && !pinned && !browsing
+                    && autoRotate && !loading && !downloadTarget)
                 rotation.start();
         }
 
@@ -159,6 +436,8 @@ PlasmoidItem {
         function refresh() {
             if (pinned || loading || cooldown.running || downloadTarget)
                 return;
+            favoritesView = false;
+            historyView = false;
             generation++;
             loading = true;
             candidate = null;
@@ -194,6 +473,15 @@ PlasmoidItem {
         function stepBrowse(delta) {
             if (pinned || loading || downloadTarget)
                 return;
+            if (historyView) {
+                showSaved(history[historyIndex - delta], false, true);
+                return;
+            }
+            if (favoritesView) {
+                const next = favoriteIndex < 0 ? 0 : favoriteIndex + delta;
+                showSaved(favorites[next], true);
+                return;
+            }
             const index = browseIndex + delta;
             if (index < 0 || (browseEnd && index >= browseHistory.length))
                 return;
@@ -207,7 +495,7 @@ PlasmoidItem {
         function showBrowsePost(index) {
             browseIndex = index;
             const post = browseHistory[index];
-            candidate = { id: post.id, site: post.site, url: post.url, score: post.score, kind: post.kind, sourceBase: post.sourceBase, images: post.images.slice() };
+            candidate = Object.assign({}, post, {images: post.images.slice()});
             statusText = "Загружаю иллюстрацию…";
             fetchNextImage();
         }
@@ -334,10 +622,9 @@ PlasmoidItem {
                     scheduleRotation();
                 }
             } else if (mediaVisible && candidate && candidate.displayUrl) {
-                config.lockedPost = JSON.stringify({
-                    id: candidate.id, site: candidate.site, kind: candidate.kind,
-                    file: candidate.displayUrl, zoom: cropZoom, panX: cropPanX, panY: cropPanY
-                });
+                config.lockedPost = JSON.stringify(Object.assign(Posts.savedPost(candidate), {
+                    zoom: cropZoom, panX: cropPanX, panY: cropPanY
+                }));
                 config.writeConfig();
                 rotation.stop();
             }
@@ -346,12 +633,7 @@ PlasmoidItem {
         function restorePin() {
             try {
                 const pin = JSON.parse(Plasmoid.configuration.lockedPost);
-                const source = Posts.sourceList(Plasmoid.configuration.sourceRecords, false).find(item => item.key === pin.site);
-                if (!source || !Number.isSafeInteger(pin.id) || pin.id <= 0 ||
-                    !Posts.permittedImage(pin.file) || Posts.mediaKind(pin.file) !== pin.kind)
-                    throw new Error("Invalid saved artwork");
-                candidate = {id: pin.id, site: pin.site, kind: pin.kind, images: [pin.file],
-                    sourceBase: source.base, url: Posts.postUrl(source, pin.id, "")};
+                candidate = openSaved(pin);
                 restoredPin = pin;
                 deferredSearch = true;
                 wantedMediaSelection = 7;
@@ -381,7 +663,23 @@ PlasmoidItem {
             downloadTarget = { id: candidate.id, site: candidate.site, token: imageFile.token };
             downloadNotice = "";
             rotation.stop();
-            folderDialog.open();
+            const folder = Plasmoid.configuration.downloadFolder;
+            if (folder === "")
+                folderDialog.open();
+            else if (!folder.startsWith("/"))
+                closeDownload("Укажи полный путь к папке в настройках.");
+            else
+                saveToFolder(Posts.folderUrl(folder));
+        }
+
+        function saveToFolder(folder) {
+            const target = downloadTarget;
+            if (!target)
+                return;
+            worker.run("save", [target.token, target.site, target.id, folder], function(result) {
+                gallery.closeDownload(result ? "Сохранено: " + result.name
+                                             : "Не удалось сохранить файл. Проверь папку и права на запись.");
+            });
         }
 
         function closeDownload(message) {
@@ -403,8 +701,21 @@ PlasmoidItem {
             return "Не удалось загрузить посты с " + wantedSite.name + " (" + status + ")";
         }
 
-        function getPosts(url, onDone) {
+        function postRequest(url, source) {
             const xhr = new XMLHttpRequest();
+            xhr.open("GET", url);
+            xhr.responseType = "text";
+            xhr.setRequestHeader("Accept", "application/json");
+            xhr.setRequestHeader("User-Agent", "Plasma-Anime-Window/1.20"
+                + (source.engine === "e621" && source.login ? " (by " + source.login + " on e621)" : ""));
+            if (source.engine !== "gelbooru" && source.engine !== "philomena" && source.base.startsWith("https://")
+                    && source.login && source.apiKey)
+                xhr.setRequestHeader("Authorization", "Basic " + Qt.btoa(source.login + ":" + source.apiKey));
+            return xhr;
+        }
+
+        function getPosts(url, onDone) {
+            const xhr = postRequest(url, wantedSite);
             request = xhr;
             xhr.onreadystatechange = function() {
                 if (xhr.readyState !== XMLHttpRequest.DONE || gallery.request !== xhr)
@@ -413,14 +724,6 @@ PlasmoidItem {
                 deadline.stop();
                 onDone(xhr);
             };
-            xhr.open("GET", url);
-            xhr.responseType = "text";
-            xhr.setRequestHeader("Accept", "application/json");
-            xhr.setRequestHeader("User-Agent", "Plasma-Anime-Window/1.20"
-                + (wantedSite.engine === "e621" && wantedSite.login ? " (by " + wantedSite.login + " on e621)" : ""));
-            if (wantedSite.engine !== "gelbooru" && wantedSite.engine !== "philomena" && wantedSite.base.startsWith("https://")
-                    && wantedSite.login && wantedSite.apiKey)
-                xhr.setRequestHeader("Authorization", "Basic " + Qt.btoa(wantedSite.login + ":" + wantedSite.apiKey));
             deadline.restart();
             xhr.send();
         }
@@ -429,6 +732,7 @@ PlasmoidItem {
             if (choices.length) {
                 const index = Math.floor(Math.random() * choices.length);
                 candidate = choices.splice(index, 1)[0];
+                candidate.randomPick = true;
                 fetchNextImage();
             } else if (morePages && attempts < 3) {
                 fetchPost();
@@ -498,6 +802,8 @@ PlasmoidItem {
             if (!url) {
                 if (pinned)
                     finish("Не удалось загрузить закреплённую иллюстрацию");
+                else if (candidate.direct || favoritesView || historyView)
+                    finish("Не удалось загрузить файл. Проверь прямую ссылку или вернись к поиску.");
                 else if (wantedBrowseMode)
                     finish("Не удалось загрузить эту иллюстрацию");
                 else
@@ -506,10 +812,11 @@ PlasmoidItem {
             }
             clearImage();
             const epoch = generation;
-            worker.run("prepare", [url, candidate.sourceBase || site.base], function(file) {
+            worker.run("prepare", [url, candidate.direct ? "" : candidate.sourceBase || site.base], function(file) {
                 if (epoch !== gallery.generation) {
                     worker.release(file);
-                } else if (file && file.kind === gallery.candidate.kind) {
+                } else if (file && (gallery.candidate.direct || file.kind === gallery.candidate.kind)) {
+                    gallery.candidate.kind = file.kind;
                     if (!Posts.acceptsMedia(Posts.playbackKind(file), gallery.wantedMediaSelection)) {
                         worker.release(file);
                         gallery.skipMediaOutsideSelection();
@@ -554,6 +861,8 @@ PlasmoidItem {
                 }
                 mediaVisible = true;
                 lastId = candidate.id;
+                if (candidate.randomPick)
+                    rememberRandom(candidate);
                 finish("");
             }
         }
@@ -572,12 +881,7 @@ PlasmoidItem {
             title: "Куда сохранить иллюстрацию?"
             acceptLabel: "Сохранить сюда"
             currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-            onAccepted: {
-                const target = gallery.downloadTarget;
-                worker.run("save", [target.token, target.site, target.id, selectedFolder], function(result) {
-                    gallery.closeDownload(result ? "Сохранено: " + result.name : "Не удалось сохранить файл");
-                });
-            }
+            onAccepted: gallery.saveToFolder(selectedFolder)
             onRejected: gallery.closeDownload("")
         }
 
@@ -648,18 +952,30 @@ PlasmoidItem {
             }
         }
 
+        GalleryMenu {
+            id: panel
+            controller: gallery
+            parent: gallery
+            x: Math.round((gallery.width - width) / 2)
+            y: Math.max(0, gallery.height - card.mainBarHeight - height)
+            onAboutToShow: rotation.stop()
+            onClosed: gallery.scheduleRotation()
+        }
+
         Rectangle {
             id: card
 
             readonly property var appearance: Plasmoid.configuration
-            readonly property bool toolbarVisible: !appearance.controlsOnHover || toolbarHover.hovered
+            readonly property bool toolbarVisible: !appearance.controlsOnHover || toolbarHover.hovered || panel.visible
             readonly property real toolbarOpacity: toolbarVisible ? appearance.controlsOpacity / 100 : 0
             readonly property real gradientFactor: 1 + appearance.gradientStrength / 100
             readonly property real backgroundAlpha: appearance.backgroundOpacity / 100
             readonly property int inset: Math.max(appearance.imagePadding, appearance.frameWidth)
-            readonly property int mainBarHeight: 40
-            readonly property int controlsBarHeight: gallery.fileHasAudio ? Math.ceil(soundToggle.implicitHeight) + 2 : 0
-            readonly property int bottomBar: appearance.controlsOnHover ? 0 : mainBarHeight + controlsBarHeight
+            readonly property var actions: Panel.toolbar(appearance.toolbarItems, panel.extraItems.length > 0)
+                .filter(item => gallery.activeButton(item.key))
+            readonly property int columns: Math.max(1, Math.min(actions.length, Math.floor((gallery.width - 17) / 30)))
+            readonly property int mainBarHeight: actions.length ? Math.ceil(actions.length / columns) * 34 + 6 : 0
+            readonly property int bottomBar: appearance.controlsOnHover ? 0 : mainBarHeight
             readonly property real availableWidth: Math.max(1, gallery.width - 6 - 2 * inset)
             readonly property real availableHeight: Math.max(1, gallery.height - 6 - 2 * inset - bottomBar)
             readonly property real imageWidth: root.cropActive ? availableWidth : Math.min(availableWidth, availableHeight * root.artworkRatio)
@@ -667,7 +983,7 @@ PlasmoidItem {
 
             anchors.centerIn: parent
             width: root.fixedFrame ? Math.max(1, gallery.width - 6)
-                : Math.min(gallery.width - 6, Math.max(gallery.browsing ? 192 : 164, imageWidth + 2 * inset))
+                : Math.min(gallery.width - 6, Math.max(206, columns * 30 + 11, imageWidth + 2 * inset))
             height: root.fixedFrame ? Math.max(1, gallery.height - 6) : imageHeight + 2 * inset + bottomBar
             radius: Math.min(appearance.cardRadius, width / 2, height / 2)
             antialiasing: true
@@ -860,7 +1176,7 @@ PlasmoidItem {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: Math.min(card.height, card.mainBarHeight + card.controlsBarHeight)
+                height: Math.min(card.height, card.mainBarHeight)
 
                 HoverHandler {
                     id: toolbarHover
@@ -873,7 +1189,7 @@ PlasmoidItem {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.margins: 3
-                    height: Math.min(Math.max(0, card.height - 6), card.mainBarHeight + card.controlsBarHeight)
+                    height: Math.min(Math.max(0, card.height - 6), card.mainBarHeight)
                     radius: Math.min(12, card.radius)
                     visible: card.appearance.controlsOnHover && opacity > 0
                     opacity: card.toolbarOpacity
@@ -883,160 +1199,24 @@ PlasmoidItem {
                     Behavior on opacity { NumberAnimation { duration: 150 } }
                 }
 
-                RowLayout {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 7
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: card.mainBarHeight
-                    spacing: 3
-                    visible: artwork.visible && gallery.fileHasAudio
-                    opacity: card.toolbarOpacity
-                    enabled: card.toolbarVisible
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        id: soundToggle
-
-                        visible: artwork.visible && gallery.fileHasAudio && videoPlayer.hasAudio
-                        text: checked ? "Выключить звук" : "Включить звук"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: checked ? "audio-volume-high" : "audio-volume-muted"
-                        checkable: true
-                        checked: !Plasmoid.configuration.videoMuted
-                        onClicked: {
-                            Plasmoid.configuration.videoMuted = !checked;
-                            Plasmoid.configuration.writeConfig();
-                        }
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-                }
-
-                RowLayout {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
+                GridLayout {
+                    anchors.fill: parent
                     anchors.margins: 7
-                    anchors.bottomMargin: 5
-                    height: card.mainBarHeight - 6
-                    spacing: 3
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 4
+                    columns: card.columns
+                    rowSpacing: 0
+                    columnSpacing: 2
                     opacity: card.toolbarOpacity
                     enabled: card.toolbarVisible
                     Behavior on opacity { NumberAnimation { duration: 150 } }
 
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        text: "Открыть пост"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "link"
-                        enabled: artwork.visible
-                        onClicked: Qt.openUrlExternally(gallery.candidate.url)
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        text: "Скачать иллюстрацию"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "document-save"
-                        enabled: artwork.visible && !gallery.downloadTarget
-                        onClicked: gallery.beginDownload()
-                        QQC2.ToolTip.visible: hovered || gallery.downloadNotice !== ""
-                        QQC2.ToolTip.text: gallery.downloadNotice || text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        visible: !gallery.browsing
-                        text: "Другая иллюстрация"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "view-refresh"
-                        enabled: !gallery.pinned && !gallery.loading && !cooldown.running && !gallery.downloadTarget
-                        onClicked: gallery.refresh()
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        visible: gallery.browsing
-                        text: "Предыдущая иллюстрация"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "go-previous"
-                        enabled: !gallery.pinned && !gallery.loading && !gallery.downloadTarget && gallery.browseIndex > 0
-                        onClicked: gallery.stepBrowse(-1)
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        visible: gallery.browsing
-                        text: "Следующая иллюстрация"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "go-next"
-                        enabled: !gallery.pinned && !gallery.loading && !gallery.downloadTarget
-                                 && (!gallery.browseEnd || gallery.browseIndex + 1 < gallery.browseHistory.length)
-                        onClicked: gallery.stepBrowse(1)
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: gallery.statusText || text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        id: cropToggle
-
-                        text: checked ? "Показывать картинку целиком" : "Кадрировать картинку"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "transform-crop"
-                        visible: root.fixedFrame
-                        enabled: !gallery.pinned
-                        checkable: true
-                        checked: root.cropActive
-                        onClicked: {
-                            Plasmoid.configuration.cropArtwork = checked;
-                            Plasmoid.configuration.writeConfig();
+                    Repeater {
+                        model: card.actions
+                        delegate: GalleryAction {
+                            controller: gallery
+                            overlayMode: card.appearance.controlsOnHover
                         }
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        id: pinToggle
-
-                        Layout.minimumWidth: 24
-                        visible: gallery.autoRotate || root.fixedFrame || gallery.pinned
-                        text: gallery.pinned ? "Разблокировать иллюстрацию" : "Зафиксировать иллюстрацию"
-                        icon.name: gallery.pinned ? "object-locked" : "object-unlocked"
-                        display: QQC2.AbstractButton.IconOnly
-                        enabled: !gallery.loading && !gallery.downloadTarget && (gallery.pinned || artwork.visible)
-                        checkable: true
-                        checked: gallery.pinned
-                        onClicked: gallery.togglePin()
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
-                    }
-
-                    ToolbarButton {
-                        overlayMode: card.appearance.controlsOnHover
-                        Layout.minimumWidth: 24
-                        text: "Настройки иллюстраций"
-                        display: QQC2.AbstractButton.IconOnly
-                        icon.name: "configure"
-                        onClicked: Plasmoid.internalAction("configure").trigger()
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.text: text
                     }
                 }
             }

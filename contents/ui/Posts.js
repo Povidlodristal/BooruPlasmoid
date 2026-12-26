@@ -206,7 +206,7 @@ function checkedRatings(site, selection, legacyRating) {
     return matches.length ? matches : [site.ratings[0].key];
 }
 
-const fields = "id,rating,score,created_at,tag_string,large_file_url,file_url,file_size,is_deleted,is_banned";
+const fields = "id,rating,score,created_at,tag_string,tag_string_artist,tag_string_copyright,tag_string_character,tag_string_general,tag_string_meta,large_file_url,file_url,file_size,is_deleted,is_banned";
 const maxImageBytes = 10 * 1024 * 1024;
 
 function parseTags(text, site) {
@@ -426,6 +426,62 @@ function permittedImage(url) {
     return typeof url === "string" && /^https?:\/\/[^/?#@\s]+\/[^#\s]+$/i.test(url) && mediaKind(url) !== "";
 }
 
+function postTags(post, site) {
+    if (!post)
+        return [];
+    if (site.engine === "philomena")
+        return post.tags.filter(tag => typeof tag === "string" && tag.length);
+    const text = site.engine === "moebooru" ? post.tags : post.tag_string;
+    return typeof text === "string" ? text.split(/\s+/).filter(Boolean) : [];
+}
+
+const tagGroups = [
+    {key: "artist", title: "Artist", color: "#ff797d", light: "#b92132"},
+    {key: "copyright", title: "Copyright", color: "#ce9bff", light: "#7b32ad"},
+    {key: "character", title: "Character", color: "#68de98", light: "#157339"},
+    {key: "species", title: "Species", color: "#ffac74", light: "#a84c18"},
+    {key: "general", title: "General", color: "#55c7ff", light: "#006298"},
+    {key: "meta", title: "Meta", color: "#ffd578", light: "#805800"},
+    {key: "lore", title: "Lore", color: "#64dacf", light: "#006e67"},
+    {key: "other", title: "Other", color: "#bdc5d5", light: "#505967"}
+];
+
+function postCategories(raw, site) {
+    const categories = {};
+    if (!raw)
+        return categories;
+    const structured = site.engine === "e621" && raw.tags && !Array.isArray(raw.tags) ? raw.tags : {};
+    for (const group of tagGroups) {
+        const value = raw["tag_string_" + group.key] || structured[group.key];
+        const tags = typeof value === "string" ? value.split(/\s+/) : value;
+        if (Array.isArray(tags) && tags.length)
+            categories[group.key] = tags.filter(Boolean);
+    }
+    if (site.engine === "moebooru" && raw.tags && raw.tag_types) {
+        for (const tag of raw.tags.split(/\s+/)) {
+            const type = raw.tag_types[tag];
+            if (tag && typeof type === "string" && tagGroups.some(group => group.key === type))
+                (categories[type] || (categories[type] = [])).push(tag);
+        }
+    }
+    if (site.engine === "philomena" && Array.isArray(raw.tags))
+        categories.artist = raw.tags.filter(tag => tag.startsWith("artist:"));
+    return categories;
+}
+
+function groupedTags(tags, categories, filter) {
+    const query = filter.toLowerCase().trim().replace(/_/g, " ");
+    const remaining = new Set(tags.filter(tag => tag.toLowerCase().replace(/_/g, " ").includes(query)));
+    const rows = [];
+    for (const group of tagGroups) {
+        const members = group.key === "other" ? Array.from(remaining) : (categories[group.key] || []);
+        const items = members.filter(tag => remaining.delete(tag));
+        if (items.length)
+            rows.push(...items.map(tag => ({ tag: tag, category: group.title, darkColor: group.color, lightColor: group.light })));
+    }
+    return rows;
+}
+
 function selectPost(rawPost, site, rating, previousId, wantedTags, filter, cutoff, mediaSelection) {
     const post = normalizePost(rawPost, site);
     if (!post || post.rating !== rating || !Number.isSafeInteger(post.id)
@@ -435,11 +491,9 @@ function selectPost(rawPost, site, rating, previousId, wantedTags, filter, cutof
     const moebooru = site.engine === "moebooru";
     if (moebooru ? post.status !== "active" : post.is_deleted !== false || post.is_banned !== false)
         return null;
-    const tagString = moebooru ? post.tags : post.tag_string;
-    if (site.engine !== "philomena" && typeof tagString !== "string")
+    const tags = new Set(postTags(post, site));
+    if (!tags.size)
         return null;
-
-    const tags = new Set(site.engine === "philomena" ? post.tags : tagString.split(/\s+/));
     if (tags.has("photo") || tags.has("cosplay_photo") || wantedTags.some(tag =>
         tag.startsWith("-") ? tags.has(tag.slice(1)) : !tags.has(tag)))
         return null;
@@ -455,5 +509,58 @@ function selectPost(rawPost, site, rating, previousId, wantedTags, filter, cutof
     const original = originalFits ? fileUrl : null;
     const sample = sampleUrl !== fileUrl ? sampleUrl : null;
     const images = [original, sample].filter(url => permittedImage(url) && mediaKind(url) === kind);
-    return images.length ? { id: post.id, score: post.score || 0, site: site.key, kind: kind, sourceBase: site.base, images: images, url: postUrl(site, post.id, rating) } : null;
+    return images.length ? { id: post.id, score: post.score || 0, tags: Array.from(tags), categories: postCategories(rawPost, site), site: site.key, kind: kind, sourceBase: site.base, images: images, url: postUrl(site, post.id, rating) } : null;
+}
+
+function directUrl(value) {
+    return typeof value === "string" && /^https?:\/\/[^/?#@\s]+\/[^#\s]*$/i.test(value);
+}
+
+function savedPost(post) {
+    return {id: post.id, site: post.site, kind: post.kind, file: post.displayUrl,
+            tags: post.tags || [], categories: post.categories || {}, direct: !!post.direct};
+}
+
+function samePost(a, b) {
+    return a.direct ? b.direct && a.file === b.file : a.site === b.site && a.id === b.id;
+}
+
+function recentPosts(value) {
+    return readFavorites(value).filter(post => !post.direct).slice(0, 10);
+}
+
+function readFavorites(value) {
+    try {
+        const list = JSON.parse(value);
+        return Array.isArray(list) ? list.filter(post => post && typeof post.site === "string"
+            && Number.isSafeInteger(post.id) && post.id > 0
+            && (post.direct ? directUrl(post.file) : permittedImage(post.file))) : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+function removeSearchTag(text, tag, source) {
+    const tags = parseTags(text, source);
+    if (!tags)
+        return text;
+    return tags.filter(item => item !== tag).join(source.engine === "philomena" ? ", " : " ");
+}
+
+function tagSelection(text, tag, source, exclude) {
+    const tags = parseTags(text, source);
+    const parsed = parseTags(tag, source);
+    if (!tags || !parsed || parsed.length !== 1 || parsed[0].startsWith("-"))
+        return null;
+    tag = parsed[0];
+    const updated = tags.filter(item => item !== tag && item !== "-" + tag);
+    const term = exclude ? "-" + tag : tag;
+    if (!tags.includes(term))
+        updated.push(term);
+    return updated.join(source.engine === "philomena" ? ", " : " ");
+}
+
+
+function folderUrl(path) {
+    return "file://" + path.split("/").map(part => encodeURIComponent(part)).join("/");
 }

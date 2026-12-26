@@ -1,5 +1,6 @@
 """Load, prepare and save artwork for the Plasma widget."""
 
+import base64
 import json
 import ipaddress
 import socket
@@ -24,7 +25,7 @@ MEDIA_PATH = re.compile(r"\.(?:jpg|jpeg|png|webp|gif|webm|mp4)$", re.I)
 def validate_media_url(url, source_base=""):
     parsed = urlsplit(url)
     if (parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username
-            or parsed.password or not MEDIA_PATH.search(parsed.path)):
+            or parsed.password or (source_base and not MEDIA_PATH.search(parsed.path))):
         raise ValueError("Unexpected media URL")
     source_host = urlsplit(source_base).hostname
     if parsed.hostname != source_host:
@@ -155,12 +156,31 @@ def save(token, site, post_id, folder_url):
     raise FileExistsError("No unused filename")
 
 
+def thumbnail(token):
+    path = cache_file(token)
+    frame = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+         "-threads", "1", "-i", str(path), "-frames:v", "1", "-vf",
+         "scale=112:112:force_original_aspect_ratio=decrease", "-q:v", "5",
+         "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"],
+        capture_output=True, timeout=6, check=True,
+    ).stdout
+    if not frame or len(frame) > 32768:
+        return {}
+    return {"preview": "data:image/jpeg;base64," + base64.b64encode(frame).decode("ascii")}
+
+
 def main():
     operation, _job, *args = sys.argv[1:]
     if operation == "prepare":
         result = prepare(*args)
     elif operation == "save":
         result = save(*args)
+    elif operation == "thumbnail":
+        try:
+            result = thumbnail(*args)
+        except (OSError, subprocess.SubprocessError):
+            result = {}
     elif operation == "release":
         cache_file(*args).unlink(missing_ok=True)
         result = {}

@@ -2,6 +2,54 @@
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
     <kcfgfile name=""/>
     <group name="General">
+        <entry name="toolbarItems" type="String">
+            <default>post,like,tags,save,refresh,previous,next,crop,pin,audio,settings</default>
+        </entry>
+        <entry name="toolbarOverflow" type="String">
+            <default>history</default>
+        </entry>
+        <entry name="randomHistory" type="String">
+            <default>[]</default>
+        </entry>
+        <entry name="historyRequest" type="String">
+            <default></default>
+        </entry>
+        <entry name="historyKey" type="String">
+            <default>Ctrl+H</default>
+        </entry>
+        <entry name="toolbarTabs" type="String">
+            <default>tags</default>
+        </entry>
+        <entry name="favoritePosts" type="String">
+            <default>[]</default>
+        </entry>
+        <entry name="nextKey" type="String">
+            <default>Right</default>
+        </entry>
+        <entry name="previousKey" type="String">
+            <default>Left</default>
+        </entry>
+        <entry name="likeKey" type="String">
+            <default>F</default>
+        </entry>
+        <entry name="tagsKey" type="String">
+            <default>T</default>
+        </entry>
+        <entry name="favoritesKey" type="String">
+            <default>Ctrl+F</default>
+        </entry>
+        <entry name="urlKey" type="String">
+            <default>Ctrl+V</default>
+        </entry>
+        <entry name="downloadFolder" type="String">
+            <default></default>
+        </entry>
+        <entry name="downloadKey" type="String">
+            <default>Ctrl+S</default>
+        </entry>
+        <entry name="pinKey" type="String">
+            <default>P</default>
+        </entry>
         <entry name="lockedPost" type="String">
             <default></default>
         </entry>
