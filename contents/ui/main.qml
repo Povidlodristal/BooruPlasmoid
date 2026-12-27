@@ -55,6 +55,9 @@ PlasmoidItem {
         readonly property int postPeriod: Plasmoid.configuration.postPeriod
         property var wantedCutoff: null
         readonly property int browseMode: Plasmoid.configuration.browseMode
+        readonly property var browseOrder: browseMode > 0
+            ? Posts.selectedOrder(Posts.browseOrders(site.engine), Plasmoid.configuration.browseOrder, browseMode)
+            : null
         property bool favoritesView: false
         property bool historyView: false
         readonly property var sourcesForHistory: Posts.sourceList(Plasmoid.configuration.sourceRecords, false)
@@ -75,7 +78,7 @@ PlasmoidItem {
         readonly property int historyIndex: candidate ? history.findIndex(item =>
             item.site === candidate.site && item.id === candidate.id) : -1
         readonly property bool browsing: historyView || favoritesView || (browseMode > 0 && !(candidate && candidate.direct))
-        property int wantedBrowseMode: 0
+        property var wantedBrowseOrder: null
         property var browseStreams: []
         property var browseHistory: []
         property var browseSeen: new Set()
@@ -383,7 +386,7 @@ PlasmoidItem {
                 settingsRefresh.restart();
         }
 
-        onBrowseModeChanged: {
+        onBrowseOrderChanged: {
             if (initialized)
                 settingsRefresh.restart();
         }
@@ -454,7 +457,7 @@ PlasmoidItem {
             wantedCutoff = site.periodSupported === false ? null : Posts.periodCutoff(postPeriod, Date.now());
             wantedSite = site;
             pendingRatings = ratings.split(",");
-            wantedBrowseMode = browseMode;
+            wantedBrowseOrder = browseOrder;
             browseIndex = -1;
             browseEnd = false;
             browseHistory = [];
@@ -464,7 +467,7 @@ PlasmoidItem {
                 finish("Проверь теги в настройках");
                 return;
             }
-            if (wantedBrowseMode)
+            if (wantedBrowseOrder)
                 loadBrowseNext();
             else
                 advanceRating();
@@ -506,7 +509,7 @@ PlasmoidItem {
                 fetchBrowsePage(stream);
                 return;
             }
-            const first = Posts.firstBrowseStream(browseStreams, wantedBrowseMode);
+            const first = Posts.firstBrowseStream(browseStreams, wantedBrowseOrder);
             if (!first) {
                 browseEnd = true;
                 finish(browseHistory.length ? "Последняя иллюстрация" : "Нет иллюстраций по этому запросу за выбранный период");
@@ -518,7 +521,7 @@ PlasmoidItem {
         }
 
         function fetchBrowsePage(stream) {
-            const url = Posts.browseUrl(wantedSite, stream, wantedTags, wantedScore, wantedBrowseMode, wantedCutoff,
+            const url = Posts.browseUrl(wantedSite, stream, wantedTags, wantedScore, wantedBrowseOrder, wantedCutoff,
                                         wantedMediaSelection);
             getPosts(url, function(xhr) {
                 if (xhr.status !== 200) {
@@ -546,6 +549,7 @@ PlasmoidItem {
                     if (!post || gallery.browseSeen.has(post.id))
                         continue;
                     gallery.browseSeen.add(post.id);
+                    post.sortValue = Posts.browseValue(result, gallery.wantedBrowseOrder);
                     stream.items.push(post);
                 }
                 browseDelay.restart();
@@ -804,7 +808,7 @@ PlasmoidItem {
                     finish("Не удалось загрузить закреплённую иллюстрацию");
                 else if (candidate.direct || favoritesView || historyView)
                     finish("Не удалось загрузить файл. Проверь прямую ссылку или вернись к поиску.");
-                else if (wantedBrowseMode)
+                else if (wantedBrowseOrder)
                     finish("Не удалось загрузить эту иллюстрацию");
                 else
                     tryAnother();
@@ -834,7 +838,7 @@ PlasmoidItem {
         }
 
         function skipMediaOutsideSelection() {
-            if (!wantedBrowseMode) {
+            if (!wantedBrowseOrder) {
                 tryAnother();
                 return;
             }
@@ -942,7 +946,7 @@ PlasmoidItem {
                 gallery.request = null;
                 if (xhr)
                     xhr.abort();
-                if (gallery.wantedBrowseMode) {
+                if (gallery.wantedBrowseOrder) {
                     gallery.finish("Загрузка страницы заняла слишком много времени");
                 } else {
                     gallery.candidate = null;

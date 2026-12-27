@@ -17,6 +17,9 @@ Kirigami.ScrollablePage {
     property int cfg_scoreMode: 0
     property int cfg_scoreValue: 500
     property int cfg_browseMode: 0
+    property string cfg_browseOrder: ""
+    readonly property var orders: Posts.browseOrders(site.engine)
+    readonly property var order: Posts.selectedOrder(orders, cfg_browseOrder, cfg_browseMode)
     property int cfg_postPeriod: 0
     property int cfg_mediaSelection: 0
     property bool cfg_videoLoop: true
@@ -31,6 +34,8 @@ Kirigami.ScrollablePage {
     readonly property var selected: Posts.checkedRatings(site, cfg_ratings, Plasmoid.configuration.rating)
 
     function saveConfig() {
+        cfg_browseOrder = order.key;
+        cfg_browseMode = cfg_browseMode > 0 ? 1 : 0;
         cfg_sourceId = site.key;
         cfg_ratings = selected.join(",");
         cfg_mediaSelection = selectedMedia;
@@ -138,9 +143,22 @@ Kirigami.ScrollablePage {
         QQC2.ComboBox {
             wheelEnabled: false
             Kirigami.FormData.label: "Режим"
-            model: ["Случайные картинки", "Листание · сначала новые", "Листание · по score"]
-            currentIndex: form.cfg_browseMode
-            onActivated: function(index) { form.cfg_browseMode = index; }
+            model: ["Случайные картинки", "Листание"]
+            currentIndex: form.cfg_browseMode > 0 ? 1 : 0
+            onActivated: function(index) {
+                form.cfg_browseOrder = form.order.key;
+                form.cfg_browseMode = index;
+            }
+        }
+
+        QQC2.ComboBox {
+            wheelEnabled: false
+            visible: form.cfg_browseMode > 0
+            Kirigami.FormData.label: "Сортировка"
+            model: form.orders
+            textRole: "label"
+            currentIndex: form.orders.indexOf(form.order)
+            onActivated: function(index) { form.cfg_browseOrder = form.orders[index].key; }
         }
 
         QQC2.ComboBox {

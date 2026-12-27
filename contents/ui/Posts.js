@@ -206,7 +206,7 @@ function checkedRatings(site, selection, legacyRating) {
     return matches.length ? matches : [site.ratings[0].key];
 }
 
-const fields = "id,rating,score,created_at,tag_string,tag_string_artist,tag_string_copyright,tag_string_character,tag_string_general,tag_string_meta,large_file_url,file_url,file_size,is_deleted,is_banned";
+const fields = "id,rating,score,fav_count,image_width,image_height,created_at,tag_string,tag_string_artist,tag_string_copyright,tag_string_character,tag_string_general,tag_string_meta,large_file_url,file_url,file_size,is_deleted,is_banned";
 const maxImageBytes = 10 * 1024 * 1024;
 
 function parseTags(text, site) {
@@ -339,9 +339,9 @@ function apiUrl(site, tags, page, limit, rating, randomSingle) {
         + params + "&page=" + page + "&only=" + fields;
 }
 
-function philomenaUrl(site, tags, page, limit, sort) {
+function philomenaUrl(site, tags, page, limit, sort, ascending) {
     let url = site.base + "/api/v1/json/search/images?q=" + encodeURIComponent(tags.join(","))
-        + "&page=" + page + "&per_page=" + limit + "&sf=" + sort + "&sd=desc";
+        + "&page=" + page + "&per_page=" + limit + "&sf=" + sort + "&sd=" + (ascending ? "asc" : "desc");
     if (site.filterId)
         url += "&filter_id=" + site.filterId;
     if (site.apiKey && site.base.startsWith("https://"))
@@ -382,14 +382,64 @@ function postsUrl(site, rating, tags, beforeId, filter, cutoff, attempt, mediaSe
 
 const browsePageSize = 50;
 
-function browseUrl(site, stream, tags, filter, mode, cutoff, mediaSelection) {
+function browseOrders(engine) {
+    const gel = engine === "gelbooru";
+    const pony = engine === "philomena";
+    const moe = engine === "moebooru";
+    const options = [];
+    function add(key, label, query, ascending) {
+        options.push({ key: key, label: label, query: query, ascending: !!ascending });
+    }
+    add("newest", "Сначала новые", pony ? "first_seen_at" : "");
+    add("oldest", "Сначала старые", pony ? "first_seen_at" : gel ? "sort:id:asc" : "order:id", true);
+    add("score", "Оценка по убыванию", pony ? "score" : gel ? "sort:score:desc" : "order:score");
+    add("score_asc", "Оценка по возрастанию", pony ? "score" : gel ? "sort:score:asc" : "order:score_asc", true);
+    if (!gel && !moe)
+        add("favorites", "Чаще в избранном", pony ? "faves" : "order:favcount");
+    if (gel || pony) {
+        add("width", "По ширине ↓", pony ? "width" : "sort:width:desc");
+        add("height", "По высоте ↓", pony ? "height" : "sort:height:desc");
+    } else {
+        add("pixels", "Больше пикселей", "order:mpixels");
+    }
+    if (!gel && !moe && !pony)
+        add("size", "Сначала крупные файлы", "order:filesize");
+    return options;
+}
+
+function selectedOrder(orders, key, mode) {
+    // In 1.1 mode 2 combined browsing and descending score.
+    const selected = key || (mode === 2 ? "score" : "newest");
+    return orders.find(order => order.key === selected) || orders[0];
+}
+
+// Compare the heads of separate rating searches using the site's sort field.
+function browseValue(post, order) {
+    const file = post.files?.meta ?? post.file ?? {};
+    switch (order.key) {
+    case "newest":
+    case "oldest":
+        return post.first_seen_at ? Date.parse(post.first_seen_at) : Number(post.id);
+    case "score":
+    case "score_asc":
+        return Number(post.stats?.score?.total ?? post.score?.total ?? post.score);
+    case "favorites":
+        return Number(post.faves ?? post.fav_count ?? post.stats?.fav_count);
+    case "width": return Number(post.width);
+    case "height": return Number(post.height);
+    case "pixels":
+        return (post.image_width ?? post.width ?? file.width) * (post.image_height ?? post.height ?? file.height);
+    case "size": return Number(post.file_size ?? file.size);
+    }
+}
+
+function browseUrl(site, stream, tags, filter, order, cutoff, mediaSelection) {
     if (site.engine === "philomena")
         return philomenaUrl(site, philomenaTags(site, stream.rating, tags, filter, cutoff),
-                            stream.page, browsePageSize, mode === 2 ? "score" : "created_at");
+                            stream.page, browsePageSize, order.query, order.ascending);
     const danbooru = site.engine === "danbooru";
-    const byScore = mode === 2;
     const narrowTag = tags.find(tag => !tag.startsWith("-") && !["1girl", "1boy", "solo"].includes(tag));
-    const queryTags = danbooru && byScore ? (narrowTag ? [narrowTag] : tags.slice(0, 1))
+    const queryTags = danbooru && order.query ? (narrowTag ? [narrowTag] : tags.slice(0, 1))
                                         : danbooru ? tags.slice(0, 2) : tags.slice();
     queryTags.push("rating:" + siteRating(site, stream.rating));
     if (filter)
@@ -398,25 +448,24 @@ function browseUrl(site, stream, tags, filter, mode, cutoff, mediaSelection) {
     if (site.engine === "gelbooru") {
         if (cutoff !== null)
             queryTags.push("date:>=" + new Date(cutoff - 86400000).toISOString().slice(0, 10));
-        if (byScore)
-            queryTags.push("sort:score:desc");
     } else {
         addPeriod(queryTags, cutoff, danbooru, false);
-        if (byScore)
-            queryTags.push("order:score");
     }
-    const page = (danbooru || site.engine === "e621") && !byScore && stream.cursor ? "b" + stream.cursor : stream.page;
+    if (order.query)
+        queryTags.push(order.query);
+    const cursor = (danbooru || site.engine === "e621") && order.key === "newest" && stream.cursor;
+    const page = cursor ? "b" + stream.cursor : stream.page;
     return apiUrl(site, queryTags, page, browsePageSize, stream.rating, false);
 }
 
-function firstBrowseStream(streams, mode) {
+function firstBrowseStream(streams, order) {
     let first = null;
     for (const stream of streams) {
         if (!stream.items.length)
             continue;
         const post = stream.items[0];
         const best = first ? first.items[0] : null;
-        if (!best || (mode === 2 ? post.score > best.score : post.id > best.id))
+        if (!best || (order.ascending ? post.sortValue < best.sortValue : post.sortValue > best.sortValue))
             first = stream;
     }
     return first;
